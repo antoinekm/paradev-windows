@@ -33,6 +33,7 @@ jobs:
     timeout-minutes: 20
     outputs:
       release_tag: ${{ steps.pending.outputs.tag }}
+      upstream_moved: ${{ steps.mirror.outputs.moved }}
 
     steps:
       - name: Checkout patch series
@@ -70,7 +71,18 @@ jobs:
           git fetch upstream main --tags --force
 
       - name: Mirror upstream main
-        run: git push origin refs/remotes/upstream/main:refs/heads/upstream-main --force
+        id: mirror
+        run: |
+          previous="$(git rev-parse origin/upstream-main 2>/dev/null || echo none)"
+          current="$(git rev-parse upstream/main)"
+          git push origin refs/remotes/upstream/main:refs/heads/upstream-main --force
+          # Only a sync that actually moved is worth verifying; most of them
+          # find upstream exactly where they left it.
+          if [ "$previous" = "$current" ]; then
+            echo "moved=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "moved=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Rebase patch series
         id: rebase
@@ -87,6 +99,18 @@ jobs:
       - name: Push rebased series
         if: steps.rebase.outputs.ok == 'true'
         run: git push origin windows --force-with-lease
+
+      # Otherwise a resolved conflict leaves its issue open forever and the
+      # next real one is indistinguishable from the stale one.
+      - name: Close a resolved conflict issue
+        if: steps.rebase.outputs.ok == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for number in $(gh issue list --label sync-conflict --state open --json number --jq '.[].number'); do
+            gh issue close "$number" \
+              --comment "The series rebases on upstream again; closed by the sync job."
+          done
 
       # A conflict needs a human: the patch series overlaps an upstream change.
       - name: Open conflict issue
@@ -139,6 +163,59 @@ jobs:
           fi
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "will release ${tag} as windows-v${version}"
+
+  # A rebase that applies cleanly can still not compile: upstream renames a
+  # symbol the series touches and git has nothing to complain about. Typecheck
+  # is the cheap half of that answer, and it runs only when upstream moved.
+  # It does not build the installer, so a packaging break still waits for a
+  # release to surface.
+  verify:
+    name: Typecheck the rebased series
+    needs: sync
+    if: needs.sync.outputs.upstream_moved == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Checkout rebased series
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: windows
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      # --ignore-scripts skips the Electron download and the native rebuilds,
+      # neither of which typecheck needs. The compiled Lingui catalogs it does
+      # need are generated here instead of by postinstall.
+      - name: Install dependencies
+        run: bun install --frozen --ignore-scripts
+
+      - name: Build translation catalogs
+        run: bun run --filter=@superset/i18n build
+
+      - name: Typecheck
+        id: typecheck
+        run: bun run typecheck
+
+      - name: Report a broken rebase
+        if: failure() && steps.typecheck.outcome == 'failure'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          existing="$(gh issue list --label sync-broken --state open             --json number --jq '.[0].number')"
+          body="The series rebased onto upstream cleanly but no longer typechecks: [run](${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }})."
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --body "$body"
+            exit 1
+          fi
+          gh label create sync-broken --color D93F0B             --description "Rebased series no longer typechecks" 2>/dev/null || true
+          gh issue create --label sync-broken             --title "Rebased series no longer typechecks" --body "$body"
+          exit 1
 
   release:
     name: Build and publish

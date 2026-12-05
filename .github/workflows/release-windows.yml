@@ -1,0 +1,188 @@
+name: Release Windows
+
+# Builds the Windows patch series on top of a specific upstream desktop tag and
+# publishes an NSIS installer plus the electron-updater manifest.
+#
+# The step order mirrors the sequence verified by hand on Windows 11 x64; each
+# step below failed at least once during that port, so do not reorder them.
+
+on:
+  workflow_call:
+    inputs:
+      upstream_tag:
+        description: "Upstream tag to build, e.g. desktop-v2.0.14"
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      upstream_tag:
+        description: "Upstream tag to build, e.g. desktop-v2.0.14"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-windows-${{ inputs.upstream_tag }}
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_URL: https://github.com/ParadevAI/Paradev.git
+
+jobs:
+  build:
+    name: Build Windows x64 installer
+    runs-on: windows-2025
+    timeout-minutes: 120
+
+    steps:
+      # The repo holds paths over 320 characters. Git needs core.longpaths, and
+      # bun's package linker needs the OS-level opt-in or it fails to extract
+      # deep dependencies with ENOENT.
+      - name: Enable long paths
+        shell: pwsh
+        run: |
+          git config --global core.longpaths true
+          New-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem' `
+            -Name LongPathsEnabled -Value 1 -PropertyType DWord -Force | Out-Null
+          git config --global core.autocrlf false
+
+      - name: Checkout patch series
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: windows
+          fetch-depth: 0
+
+      - name: Compose build tree
+        id: tree
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git remote add upstream "$UPSTREAM_URL"
+          git fetch upstream main --tags --force
+
+          tag="${{ inputs.upstream_tag }}"
+          patches="$(git log --reverse --format=%H upstream/main..windows)"
+          echo "patch series:"
+          git log --oneline upstream/main..windows
+
+          git checkout -b "build/${tag}" "refs/tags/${tag}"
+          if [ -n "$patches" ]; then
+            git cherry-pick $patches
+          fi
+          echo "version=$(node -p "require('./apps/desktop/package.json').version")" >> "$GITHUB_OUTPUT"
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version-file: .bun-version
+
+      # node-pty's binding.gyp requests Spectre mitigation, so MSBuild fails
+      # with MSB8040 unless the toolset's Spectre libs are installed.
+      - name: Ensure MSVC Spectre libraries
+        shell: pwsh
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $installPath = & $vswhere -latest -products * -property installationPath
+          "Visual Studio: $installPath"
+          $spectre = Get-ChildItem "$installPath\VC\Tools\MSVC" -Directory -ErrorAction SilentlyContinue |
+            ForEach-Object { Join-Path $_.FullName 'lib\spectre\x64' } |
+            Where-Object { Test-Path $_ }
+          if ($spectre) {
+            "Spectre libraries present: $($spectre -join ', ')"
+            exit 0
+          }
+          "Spectre libraries absent - installing the component"
+          $installer = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vs_installer.exe"
+          $p = Start-Process -FilePath $installer -Wait -PassThru -ArgumentList @(
+            'modify', '--installPath', "`"$installPath`"",
+            '--add', 'Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre',
+            '--quiet', '--norestart', '--nocache'
+          )
+          if ($p.ExitCode -ne 0) { throw "vs_installer exited with $($p.ExitCode)" }
+
+      - name: Install dependencies
+        shell: bash
+        run: bun install --frozen
+
+      - name: Generate file icons
+        working-directory: apps/desktop
+        shell: bash
+        run: bun run generate:icons
+
+      # PDEV_BUNDLE_REQUIRED stays unset: upstream publishes no Windows build of
+      # pdev, so the bundler has to skip it instead of failing the build.
+      - name: Compile app
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          TARGET_ARCH: x64
+          SUPERSET_WORKSPACE_NAME: superset
+        run: bun run compile:app
+
+      - name: Materialize native modules
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          TARGET_ARCH: x64
+        run: bun run copy:native-modules
+
+      - name: Validate native runtime
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          TARGET_ARCH: x64
+        run: bun run validate:native-runtime
+
+      - name: Package NSIS installer
+        working-directory: apps/desktop
+        shell: bash
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+          DESKTOP_DISPLAY_NAME: Paradev
+          TARGET_ARCH: x64
+        run: |
+          bunx electron-builder \
+            --config electron-builder.windows.ts \
+            --publish never --win nsis --x64
+
+      - name: Verify artifacts
+        shell: pwsh
+        run: |
+          $files = Get-ChildItem 'apps/desktop/release' -Filter '*.exe' -File
+          if (-not $files) {
+            Get-ChildItem 'apps/desktop/release' -Force | Format-Table Name, Length
+            throw "no installer was produced"
+          }
+          $files | Format-Table Name, Length
+
+      - name: Upload installer artifact
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: paradev-windows-x64
+          path: |
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.blockmap
+            apps/desktop/release/latest.yml
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          version="${{ steps.tree.outputs.version }}"
+          gh release create "windows-v${version}" \
+            --title "Paradev for Windows ${version}" \
+            --notes "Unofficial Windows x64 build of [${{ inputs.upstream_tag }}](https://github.com/ParadevAI/Paradev/releases/tag/${{ inputs.upstream_tag }}).
+
+          Not affiliated with, endorsed by, or supported by Superset Inc. The
+          installer is unsigned, so Windows SmartScreen warns on first run." \
+            apps/desktop/release/*.exe \
+            apps/desktop/release/*.blockmap \
+            apps/desktop/release/latest.yml

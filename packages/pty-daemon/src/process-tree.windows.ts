@@ -105,9 +105,15 @@ export function hasRunningWindowsForegroundProcess(
 
 /**
  * Windows has neither signals nor process groups. taskkill walks the child
- * list itself, so one call replaces the whole tree-and-group fan-out, and /F
- * stands in for SIGKILL — without it taskkill only asks a console process to
- * close, which is the closest thing to SIGTERM.
+ * list itself, so one call replaces the whole tree-and-group fan-out.
+ *
+ * Every signal maps to /F, the graceful ones included. Without it taskkill
+ * only posts WM_CLOSE to a window, and a console process has none to receive
+ * it: the polite branch ended nothing, it merely deferred the real kill to
+ * the escalation a second later, and leaked the shell outright whenever
+ * anything cut that escalation short. A shell outliving its session keeps the
+ * session folder as its working directory, which Windows then refuses to
+ * delete. Nothing short of /F ends a console process from the outside.
  *
  * Walking the tree inside taskkill also beats killing the root first and
  * reaping descendants afterwards: a Windows orphan keeps its dead parent's
@@ -123,13 +129,9 @@ export function signalWindowsProcessTree(
 	signal: NodeJS.Signals,
 	onSignalError?: (error: ProcessSignalError) => void,
 ): void {
-	const args =
-		signal === "SIGKILL"
-			? ["/F", "/T", "/PID", String(pid)]
-			: ["/T", "/PID", String(pid)];
 	execFile(
 		"taskkill.exe",
-		args,
+		["/F", "/T", "/PID", String(pid)],
 		{ timeout: PROBE_TIMEOUT_MS, windowsHide: true },
 		(error) => {
 			if (error) onSignalError?.({ target: "pid", id: pid, signal, error });

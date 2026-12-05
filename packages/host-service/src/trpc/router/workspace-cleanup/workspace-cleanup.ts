@@ -616,7 +616,17 @@ async function runDestroyPhases(
 					);
 				} else {
 					try {
-						await rm(local.worktreePath, { recursive: true, force: true });
+						// Windows refuses to remove a directory a process still holds, and
+						// a managed folder is often the agent shell's own cwd: the lock
+						// outlives the request that closed the session by however long that
+						// process takes to exit. Unix never reports EBUSY here, so these
+						// retries never fire there.
+						await rm(local.worktreePath, {
+							recursive: true,
+							force: true,
+							maxRetries: 10,
+							retryDelay: 100,
+						});
 						worktreeRemoved = true;
 					} catch (err) {
 						const message = err instanceof Error ? err.message : String(err);
@@ -666,7 +676,12 @@ async function runDestroyPhases(
 					);
 				} else {
 					try {
-						await rm(local.worktreePath, { recursive: true, force: true });
+						await rm(local.worktreePath, {
+							recursive: true,
+							force: true,
+							maxRetries: 10,
+							retryDelay: 100,
+						});
 						worktreeRemoved = true;
 					} catch (err) {
 						const message = err instanceof Error ? err.message : String(err);

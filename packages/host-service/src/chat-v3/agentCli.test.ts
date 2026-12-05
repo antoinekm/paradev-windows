@@ -1,6 +1,27 @@
 import { describe, expect, it } from "bun:test";
 import { cliFloor } from "./acpCatalogue";
-import { agentCliUnsupported } from "./agentCli";
+import { agentCliUnsupported, windowsExecSpec } from "./agentCli";
+
+describe.if(process.platform === "win32")("windowsExecSpec", () => {
+	it("runs an npm .cmd shim through cmd.exe", () => {
+		const spec = windowsExecSpec("C:\\bin\\claude.CMD", ["--version"]);
+		expect(spec.file.toLowerCase()).toContain("cmd.exe");
+		expect(spec.args).toEqual([
+			"/d",
+			"/s",
+			"/c",
+			"C:\\bin\\claude.CMD",
+			"--version",
+		]);
+	});
+
+	it("leaves a native executable alone", () => {
+		expect(windowsExecSpec("C:\\bin\\claude.exe", ["--version"])).toEqual({
+			file: "C:\\bin\\claude.exe",
+			args: ["--version"],
+		});
+	});
+});
 
 describe("agentCliUnsupported", () => {
 	it("names the version to install when nothing is found", () => {

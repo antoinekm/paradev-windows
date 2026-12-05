@@ -1,6 +1,6 @@
 import { execFile } from "node:child_process";
 import { accessSync, constants, statSync } from "node:fs";
-import { delimiter, join } from "node:path";
+import { delimiter, extname, join } from "node:path";
 import { promisify } from "node:util";
 import { getBinDir } from "@superset/agent-setup";
 import { coerce, gte } from "semver";
@@ -28,10 +28,38 @@ export function isExecutableFile(path: string): boolean {
 }
 
 const WIN32_DIRECT_EXEC_EXTENSIONS = [".exe", ".com"];
+/**
+ * npm installs its bin entries as `.cmd` shims, which is how a Windows machine
+ * usually ends up with an agent CLI. execFile refuses to run one since
+ * CVE-2024-27980, so they go through cmd.exe — see windowsExecSpec. Native
+ * executables stay ahead of them, so an installer-provided binary always wins.
+ */
+const WIN32_SHIM_EXTENSIONS = [".cmd", ".bat"];
 
 function candidateNames(binary: string): string[] {
 	if (process.platform !== "win32") return [binary];
-	return WIN32_DIRECT_EXEC_EXTENSIONS.map((ext) => binary + ext);
+	return [...WIN32_DIRECT_EXEC_EXTENSIONS, ...WIN32_SHIM_EXTENSIONS].map(
+		(ext) => binary + ext,
+	);
+}
+
+/**
+ * How to run a resolved command: a Windows shim needs cmd.exe in front of it.
+ * The arguments stay a vector rather than a joined string, so nothing in them
+ * reaches a command-line parser.
+ */
+export function windowsExecSpec(
+	command: string,
+	args: string[],
+): { file: string; args: string[] } {
+	if (process.platform !== "win32") return { file: command, args };
+	if (!WIN32_SHIM_EXTENSIONS.includes(extname(command).toLowerCase())) {
+		return { file: command, args };
+	}
+	return {
+		file: process.env.COMSPEC || "cmd.exe",
+		args: ["/d", "/s", "/c", command, ...args],
+	};
 }
 
 export function findOnPath(
@@ -75,7 +103,8 @@ async function probeVersion(
 	if (hit && Date.now() - hit.at < CACHE_TTL_MS) return hit.version;
 	let version: string | null = null;
 	try {
-		const { stdout, stderr } = await execFileAsync(command, ["--version"], {
+		const spec = windowsExecSpec(command, ["--version"]);
+		const { stdout, stderr } = await execFileAsync(spec.file, spec.args, {
 			env,
 			timeout: VERSION_TIMEOUT_MS,
 			signal,

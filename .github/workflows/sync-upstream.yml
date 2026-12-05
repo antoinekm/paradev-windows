@@ -20,6 +20,11 @@ concurrency:
 
 env:
   UPSTREAM_URL: https://github.com/ParadevAI/Paradev.git
+  # This job adds an `upstream` remote, and gh infers its target repository
+  # from the remotes, preferring that name. Without this the conflict issue
+  # goes to ParadevAI/Paradev, and the released-version check reads their
+  # releases, so every sync would rebuild and republish the same version.
+  GH_REPO: ${{ github.repository }}
 
 jobs:
   sync:

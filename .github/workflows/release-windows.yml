@@ -29,6 +29,10 @@ concurrency:
 
 env:
   UPSTREAM_URL: https://github.com/ParadevAI/Paradev.git
+  # This job adds an `upstream` remote, and gh infers its target repository
+  # from the remotes, preferring that name. Without this it reads and writes
+  # releases on ParadevAI/Paradev instead of here.
+  GH_REPO: ${{ github.repository }}
 
 jobs:
   build:

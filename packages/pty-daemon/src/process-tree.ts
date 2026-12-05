@@ -1,4 +1,12 @@
 import { execFile, spawnSync } from "node:child_process";
+import {
+	hasRunningWindowsForegroundProcess,
+	readWindowsProcessTable,
+	readWindowsProcessTableAsync,
+	signalWindowsProcessTree,
+} from "./process-tree.windows.ts";
+
+const IS_WINDOWS = process.platform === "win32";
 
 export interface ProcessInfo {
 	pid: number;
@@ -151,6 +159,7 @@ const PS_TABLE_ARGS = ["-axo", "pid=,ppid=,pgid=,tty=,stat="];
 const PS_TIMEOUT_MS = 5_000;
 
 export function readProcessTable(): ProcessInfo[] {
+	if (IS_WINDOWS) return readWindowsProcessTable();
 	const result = spawnSync("ps", PS_TABLE_ARGS, {
 		encoding: "utf8",
 		timeout: PS_TIMEOUT_MS,
@@ -165,6 +174,7 @@ export function readProcessTable(): ProcessInfo[] {
  * as an empty table.
  */
 export function readProcessTableAsync(): Promise<ProcessInfo[] | null> {
+	if (IS_WINDOWS) return readWindowsProcessTableAsync();
 	return new Promise((resolve) => {
 		execFile(
 			"ps",
@@ -219,6 +229,9 @@ export function getProcessGroupAndTty(
 ): Promise<{ pgid: number | null; tty: string | null }> {
 	if (!isPositiveInteger(pid))
 		return Promise.resolve({ pgid: null, tty: null });
+	// A Windows process is its own group and has no controlling terminal, so
+	// there is nothing to probe for.
+	if (IS_WINDOWS) return Promise.resolve({ pgid: pid, tty: null });
 	return new Promise((resolve) => {
 		execFile(
 			"ps",
@@ -271,6 +284,7 @@ export function hasRunningForegroundProcess(
 	shellPid: number,
 ): Promise<boolean> {
 	if (!isPositiveInteger(shellPid)) return Promise.resolve(false);
+	if (IS_WINDOWS) return hasRunningWindowsForegroundProcess(shellPid);
 
 	return new Promise((resolve) => {
 		execFile(
@@ -326,6 +340,14 @@ function signalTarget(
 	signal: NodeJS.Signals,
 	onSignalError: SignalProcessTreeAndGroupsOptions["onSignalError"],
 ): void {
+	if (IS_WINDOWS) {
+		// A pgid target names the same process as its pid target here, since a
+		// Windows process is its own group; skipping it avoids killing the tree
+		// twice and reporting the second pass as an error.
+		if (target === "pgid") return;
+		signalWindowsProcessTree(id, signal, onSignalError);
+		return;
+	}
 	try {
 		process.kill(target === "pgid" ? -id : id, signal);
 	} catch (error) {

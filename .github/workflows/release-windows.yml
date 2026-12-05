@@ -177,12 +177,21 @@ jobs:
         run: |
           set -euo pipefail
           version="${{ steps.tree.outputs.version }}"
+          # Every release stays a prerelease until the Windows runtime port is
+          # verified: the app builds, but terminals and agents still assume
+          # Unix sockets and a ps-readable process tree.
           gh release create "windows-v${version}" \
-            --title "Paradev for Windows ${version}" \
-            --notes "Unofficial Windows x64 build of [${{ inputs.upstream_tag }}](https://github.com/ParadevAI/Paradev/releases/tag/${{ inputs.upstream_tag }}).
+            --prerelease \
+            --title "Paradev for Windows ${version} (experimental)" \
+            --notes "Unofficial, experimental Windows x64 build of [${{ inputs.upstream_tag }}](https://github.com/ParadevAI/Paradev/releases/tag/${{ inputs.upstream_tag }}).
 
-          Not affiliated with, endorsed by, or supported by Superset Inc. The
-          installer is unsigned, so Windows SmartScreen warns on first run." \
+          Not affiliated with, endorsed by, or supported by Superset Inc.
+
+          **Known limitations**
+
+          - Terminals and agent sessions are not ported yet and are expected to fail.
+          - \`pdev\` is unavailable: upstream publishes no Windows build of it.
+          - The installer is unsigned, so Windows SmartScreen warns on first run." \
             apps/desktop/release/*.exe \
             apps/desktop/release/*.blockmap \
             apps/desktop/release/latest.yml

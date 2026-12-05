@@ -131,6 +131,13 @@ function truncateForDiagnostics(value: string): string {
 }
 
 function spawnCleanShellEnv(): Promise<Record<string, string>> {
+	// Windows has no login or interactive rc files to capture: user and machine
+	// environment live in the registry and every process inherits them already,
+	// so the inherited environment IS the login environment. cmd.exe would also
+	// reject both the POSIX flags and the command syntax used below.
+	if (process.platform === "win32") {
+		return Promise.resolve({ ...process.env } as Record<string, string>);
+	}
 	return new Promise((resolve, reject) => {
 		const shell = resolveShellForEnv();
 		const env = buildMinimalEnv();

@@ -1,0 +1,123 @@
+name: Sync upstream
+
+# Mirrors ParadevAI/Paradev into `upstream-main`, rebases the Windows patch
+# series on top of it, and starts a Windows release for any upstream
+# `desktop-v*` tag that has no matching release here yet.
+
+on:
+  schedule:
+    - cron: "17 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  actions: write
+
+concurrency:
+  group: sync-upstream
+  cancel-in-progress: false
+
+env:
+  UPSTREAM_URL: https://github.com/ParadevAI/Paradev.git
+
+jobs:
+  sync:
+    name: Rebase patch series on upstream
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      release_tag: ${{ steps.pending.outputs.tag }}
+
+    steps:
+      - name: Checkout patch series
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          ref: windows
+          fetch-depth: 0
+
+      - name: Configure git
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Fetch upstream
+        run: |
+          git remote add upstream "$UPSTREAM_URL"
+          git fetch upstream main --tags --force
+
+      - name: Mirror upstream main
+        run: git push origin refs/remotes/upstream/main:refs/heads/upstream-main --force
+
+      - name: Rebase patch series
+        id: rebase
+        run: |
+          echo "patches before rebase:"
+          git log --oneline upstream-main..windows || true
+          if git rebase upstream/main; then
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          else
+            git rebase --abort
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Push rebased series
+        if: steps.rebase.outputs.ok == 'true'
+        run: git push origin windows --force-with-lease
+
+      # A conflict needs a human: the patch series overlaps an upstream change.
+      - name: Open conflict issue
+        if: steps.rebase.outputs.ok == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          upstream_sha="$(git rev-parse --short upstream/main)"
+          existing="$(gh issue list --label sync-conflict --state open \
+            --json number --jq '.[0].number')"
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" \
+              --body "Still conflicting against upstream \`${upstream_sha}\`."
+            exit 1
+          fi
+          gh label create sync-conflict --color B60205 \
+            --description "Patch series no longer rebases on upstream" 2>/dev/null || true
+          gh issue create --label sync-conflict \
+            --title "Windows patch series conflicts with upstream ${upstream_sha}" \
+            --body "The scheduled rebase of \`windows\` onto \`upstream/main\` failed.
+
+          Resolve locally:
+
+          \`\`\`bash
+          git fetch origin && git switch windows
+          git rebase upstream-main
+          # resolve, then
+          git push origin windows --force-with-lease
+          \`\`\`"
+          exit 1
+
+      - name: Find an unreleased upstream tag
+        id: pending
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="$(git tag -l 'desktop-v*' --sort=-v:refname | head -1)"
+          if [ -z "$tag" ]; then
+            echo "no upstream desktop tag found"
+            exit 0
+          fi
+          version="${tag#desktop-v}"
+          if gh release view "windows-v${version}" >/dev/null 2>&1; then
+            echo "windows-v${version} already released"
+            exit 0
+          fi
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+          echo "will release ${tag} as windows-v${version}"
+
+  release:
+    name: Build and publish
+    needs: sync
+    if: needs.sync.outputs.release_tag != ''
+    uses: ./.github/workflows/release-windows.yml
+    with:
+      upstream_tag: ${{ needs.sync.outputs.release_tag }}
+    secrets: inherit

@@ -12312,6 +12312,9 @@ msgstr "Привязывать сочетания к обозначениям н
 msgid "Max"
 msgstr "Макс."
 
+msgid "Maximize"
+msgstr "Развернуть"
+
 msgid "Maximum"
 msgstr "Максимум"
 

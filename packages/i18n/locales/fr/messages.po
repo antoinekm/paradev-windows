@@ -12312,6 +12312,9 @@ msgstr "Faire correspondre les raccourcis aux libellés de votre clavier (par ex
 msgid "Max"
 msgstr "Max"
 
+msgid "Maximize"
+msgstr "Agrandir"
+
 msgid "Maximum"
 msgstr "Maximum"
 

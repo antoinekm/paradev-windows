@@ -12312,6 +12312,9 @@ msgstr "让快捷键匹配键盘上的标签（例如⌘Z始终触发标有“Z�
 msgid "Max"
 msgstr "最大"
 
+msgid "Maximize"
+msgstr "最大化"
+
 msgid "Maximum"
 msgstr "最大"
 

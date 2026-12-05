@@ -12312,6 +12312,9 @@ msgstr "Kürzel an die Beschriftung deiner Tastatur binden (z. B. löst ⌘Z imm
 msgid "Max"
 msgstr "Max"
 
+msgid "Maximize"
+msgstr "Maximieren"
+
 msgid "Maximum"
 msgstr "Maximal"
 

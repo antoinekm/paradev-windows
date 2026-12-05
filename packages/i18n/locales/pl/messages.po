@@ -12312,6 +12312,9 @@ msgstr "Dopasuj skróty do oznaczeń na klawiaturze (np. ⌘Z zawsze zadziała n
 msgid "Max"
 msgstr "Maks."
 
+msgid "Maximize"
+msgstr "Maksymalizuj"
+
 msgid "Maximum"
 msgstr "Maksymalna"
 

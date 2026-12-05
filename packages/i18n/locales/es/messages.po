@@ -12312,6 +12312,9 @@ msgstr "Ajusta los atajos a las etiquetas de tu teclado (p. ej. ⌘Z siempre se 
 msgid "Max"
 msgstr "Máx."
 
+msgid "Maximize"
+msgstr "Maximizar"
+
 msgid "Maximum"
 msgstr "Máxima"
 

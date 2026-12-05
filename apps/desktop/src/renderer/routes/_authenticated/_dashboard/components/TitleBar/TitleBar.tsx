@@ -3,14 +3,8 @@ import { useEffect, useRef } from "react";
 import { ZoomStable } from "renderer/components/ZoomStable";
 import { useZoomFactor } from "renderer/hooks/useZoomFactor";
 import { electronTrpc } from "renderer/lib/electron-trpc";
-import { electronTrpcClient } from "renderer/lib/trpc-client";
-import {
-	setTitleBarOverlayColor,
-	useResolvedTheme,
-} from "renderer/stores/theme";
+import { setTitleBarOverlayColor } from "renderer/stores/theme";
 import { useWorkspaceSidebarStore } from "renderer/stores/workspace-sidebar-state";
-import { TITLE_BAR_OVERLAY_HEIGHT } from "shared/constants";
-import { toHex } from "shared/themes/utils";
 import {
 	useTitleBarSideWidth,
 	useTitleBarSlots,
@@ -54,38 +48,14 @@ export function TitleBar() {
 	const isListPanelCollapsed = useWorkspaceSidebarStore((state) =>
 		state.isCollapsed(),
 	);
-	const theme = useResolvedTheme();
-
-	// The Windows/Linux window controls are painted by the window, so they take
-	// this row's colour and height only while the row is on screen. Their
-	// glyphs take the muted foreground the row's own icons use, so the native
-	// minimise, maximise and close read as part of the same set rather than
-	// three brighter strangers at the end of it.
-	const { background, foreground, mutedForeground } = theme.ui;
+	// The window buttons are React components in this row, so there is no OS
+	// overlay left to tint; only the frame colour the row paints itself with.
 	useEffect(() => {
-		const setOverlay = (color: string, symbolColor: string, height: number) =>
-			electronTrpcClient.window.setTitleBarOverlay
-				.mutate({
-					color: toHex(color),
-					symbolColor: toHex(symbolColor),
-					height,
-				})
-				.catch((error: unknown) => {
-					console.warn("[TitleBar] window controls overlay not updated", error);
-				});
 		setTitleBarOverlayColor((ui) =>
 			shellFrameColor(ui.background, ui.foreground),
 		);
-		setOverlay(
-			shellFrameColor(background, foreground),
-			mutedForeground,
-			ROW_HEIGHT,
-		);
-		return () => {
-			setTitleBarOverlayColor(null);
-			setOverlay(background, mutedForeground, TITLE_BAR_OVERLAY_HEIGHT);
-		};
-	}, [background, foreground, mutedForeground]);
+		return () => setTitleBarOverlayColor(null);
+	}, []);
 	useEffect(() => {
 		const leading = leadingRef.current;
 		if (!contentCard || !leading) return;

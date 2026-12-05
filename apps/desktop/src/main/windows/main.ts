@@ -11,11 +11,7 @@ import { getProductDisplayName } from "main/lib/app-display-name";
 import { resolveDevWorkspaceName } from "main/lib/dev-workspace-name";
 import { getIconPath } from "main/lib/dock-icon";
 import { isExpectedRendererExit } from "main/lib/renderer-exit";
-import {
-	APP_PARTITION,
-	PLATFORM,
-	TITLE_BAR_OVERLAY_HEIGHT,
-} from "shared/constants";
+import { APP_PARTITION, PLATFORM } from "shared/constants";
 import { env } from "shared/env.shared";
 import { createIPCHandler } from "trpc-electron/main";
 import {
@@ -231,26 +227,6 @@ export async function restoreWindows(): Promise<void> {
  *               window finds its own tab layout again; minted for a new window.
  */
 
-/**
- * The overlay's colours follow the OS theme until the renderer's theme store
- * sets its own. The symbol colours are the muted foregrounds of the built-in
- * themes, so the window buttons boot at the weight the row's own icons carry
- * instead of flashing brighter until the renderer takes over.
- */
-function titleBarOverlayColors(): Electron.TitleBarOverlay {
-	return nativeTheme.shouldUseDarkColors
-		? {
-				color: "#252525",
-				symbolColor: "#a8a5a3",
-				height: TITLE_BAR_OVERLAY_HEIGHT,
-			}
-		: {
-				color: "#ffffff",
-				symbolColor: "#625f5d",
-				height: TITLE_BAR_OVERLAY_HEIGHT,
-			};
-}
-
 export async function createPlatformWindow({
 	orgId,
 	bounds,
@@ -302,12 +278,12 @@ export async function createPlatformWindow({
 		autoHideMenuBar: true,
 		titleBarStyle: "hidden",
 		// macOS keeps its traffic lights, positioned for the sidebar header.
-		// Elsewhere the window-controls overlay draws minimize/maximize/close
-		// on every screen, sign-in included, and the renderer keeps its top
-		// strip clear of them through the titlebar-area CSS variables.
+		// Elsewhere no overlay is requested: the renderer draws the buttons
+		// itself, in the app's own icon set and hover treatment, in the corner
+		// every header already reserved for them.
 		...(PLATFORM.IS_MAC
 			? { frame: false, trafficLightPosition: { x: 16, y: 16 } }
-			: { titleBarOverlay: titleBarOverlayColors(), icon: getIconPath() }),
+			: { icon: getIconPath() }),
 		webPreferences: {
 			preload: join(__dirname, "../preload/index.js"),
 			webviewTag: true,

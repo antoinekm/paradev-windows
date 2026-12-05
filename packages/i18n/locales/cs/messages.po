@@ -12312,6 +12312,9 @@ msgstr "Přiřadit zkratky k popiskům na vaší klávesnici (např. ⌘Z se vž
 msgid "Max"
 msgstr "Max"
 
+msgid "Maximize"
+msgstr "Maximalizovat"
+
 msgid "Maximum"
 msgstr "Maximum"
 

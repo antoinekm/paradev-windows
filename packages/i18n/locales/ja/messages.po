@@ -12312,6 +12312,9 @@ msgstr "ショートカットをキーボードの刻印に合わせます(例: 
 msgid "Max"
 msgstr "最大"
 
+msgid "Maximize"
+msgstr "最大化"
+
 msgid "Maximum"
 msgstr "最大"
 

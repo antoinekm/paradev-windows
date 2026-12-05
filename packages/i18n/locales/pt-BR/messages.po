@@ -12312,6 +12312,9 @@ msgstr "Faz os atalhos seguirem os rótulos do seu teclado (ex.: ⌘Z sempre dis
 msgid "Max"
 msgstr "Máx."
 
+msgid "Maximize"
+msgstr "Maximizar"
+
 msgid "Maximum"
 msgstr "Máximo"
 

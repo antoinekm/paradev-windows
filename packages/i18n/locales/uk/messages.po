@@ -12306,6 +12306,9 @@ msgstr "Зіставляти комбінації клавіш із познач
 msgid "Max"
 msgstr "Макс."
 
+msgid "Maximize"
+msgstr "Розгорнути"
+
 msgid "Maximum"
 msgstr "Максимум"
 

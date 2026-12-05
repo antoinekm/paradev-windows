@@ -12312,6 +12312,9 @@ msgstr "Khớp phím tắt với ký tự in trên bàn phím của bạn (ví d
 msgid "Max"
 msgstr "Tối đa"
 
+msgid "Maximize"
+msgstr "Phóng to"
+
 msgid "Maximum"
 msgstr "Tối đa"
 

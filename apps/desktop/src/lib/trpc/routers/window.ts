@@ -49,6 +49,26 @@ export const createWindowRouter = () => {
 			return window.isMaximized();
 		}),
 
+		// Windows and Linux draw their own buttons in the title bar, so the
+		// window actions they stand for have to be reachable from the renderer.
+		minimize: publicProcedure.mutation(({ ctx }) => {
+			ctx.senderWindow?.minimize();
+			return { success: true };
+		}),
+
+		toggleMaximize: publicProcedure.mutation(({ ctx }) => {
+			const window = ctx.senderWindow;
+			if (!window) return { maximized: false };
+			if (window.isMaximized()) window.unmaximize();
+			else window.maximize();
+			return { maximized: window.isMaximized() };
+		}),
+
+		close: publicProcedure.mutation(({ ctx }) => {
+			ctx.senderWindow?.close();
+			return { success: true };
+		}),
+
 		/** Open a new platform window on the same org as the calling window. */
 		openNew: publicProcedure.mutation(({ ctx }) => {
 			// Resolve the caller's org here (deterministic) rather than letting the

@@ -12312,6 +12312,9 @@ msgstr "Match shortcuts to the labels on your keyboard (e.g. ⌘Z always fires o
 msgid "Max"
 msgstr "Max"
 
+msgid "Maximize"
+msgstr "Maximize"
+
 msgid "Maximum"
 msgstr "Maximum"
 

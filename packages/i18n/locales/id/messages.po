@@ -12312,6 +12312,9 @@ msgstr "Cocokkan pintasan dengan label pada keyboard Anda (mis. ⌘Z selalu akti
 msgid "Max"
 msgstr "Maks"
 
+msgid "Maximize"
+msgstr "Perbesar"
+
 msgid "Maximum"
 msgstr "Maksimum"
 

@@ -12312,6 +12312,9 @@ msgstr "Kısayolları klavyenizdeki etiketlerle eşleştirin (örn. ⌘Z her zam
 msgid "Max"
 msgstr "En yüksek"
 
+msgid "Maximize"
+msgstr "Büyült"
+
 msgid "Maximum"
 msgstr "En yüksek"
 

@@ -12312,6 +12312,9 @@ msgstr "Koppel sneltoetsen aan de opschriften op je toetsenbord (bijv. ⌘Z werk
 msgid "Max"
 msgstr "Max"
 
+msgid "Maximize"
+msgstr "Maximaliseren"
+
 msgid "Maximum"
 msgstr "Maximaal"
 

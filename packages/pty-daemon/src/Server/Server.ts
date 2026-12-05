@@ -233,6 +233,15 @@ export class Server {
 	async prepareUpgrade(): Promise<
 		{ ok: true; successorPid: number } | { ok: false; reason: string }
 	> {
+		// ConPTY moves bytes over named pipes and exposes no master fd, so there
+		// is nothing for a successor to inherit. Refuse through the existing
+		// failure contract rather than handing it invalid descriptors.
+		if (IS_WINDOWS) {
+			return {
+				ok: false,
+				reason: "fd-handoff needs a PTY master fd, which ConPTY has none of",
+			};
+		}
 		const liveSessions = [...this.store.all()].filter((s) => !s.exited);
 		const fdIndexBySessionId = new Map<string, number>();
 

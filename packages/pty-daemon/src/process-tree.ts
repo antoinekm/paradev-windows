@@ -1,7 +1,6 @@
 import { execFile, spawnSync } from "node:child_process";
 import {
 	hasRunningWindowsForegroundProcess,
-	readWindowsProcessTable,
 	readWindowsProcessTableAsync,
 	signalWindowsProcessTree,
 } from "./process-tree.windows.ts";
@@ -159,7 +158,12 @@ const PS_TABLE_ARGS = ["-axo", "pid=,ppid=,pgid=,tty=,stat="];
 const PS_TIMEOUT_MS = 5_000;
 
 export function readProcessTable(): ProcessInfo[] {
-	if (IS_WINDOWS) return readWindowsProcessTable();
+	// Enumerating processes on Windows needs a subprocess, and a sync one here
+	// would stall every session in the org for a PowerShell startup. Nothing is
+	// lost: the only sync reader is the first kill pass, where `taskkill /T`
+	// walks the tree itself, so an empty table correctly leaves the root as the
+	// single target. The verify rounds read the real table asynchronously.
+	if (IS_WINDOWS) return [];
 	const result = spawnSync("ps", PS_TABLE_ARGS, {
 		encoding: "utf8",
 		timeout: PS_TIMEOUT_MS,

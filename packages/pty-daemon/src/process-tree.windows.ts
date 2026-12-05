@@ -1,4 +1,4 @@
-import { execFile, spawnSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import type { ProcessInfo, ProcessSignalError } from "./process-tree.ts";
 
 // Win32_Process is the only built-in source that reports a parent pid:
@@ -75,16 +75,6 @@ export function parseWindowsProcessTable(stdout: string): ProcessInfo[] {
 	return linkParents(rows);
 }
 
-export function readWindowsProcessTable(): ProcessInfo[] {
-	const result = spawnSync("powershell.exe", PROCESS_TABLE_ARGS, {
-		encoding: "utf8",
-		timeout: PROBE_TIMEOUT_MS,
-		windowsHide: true,
-	});
-	if (result.error || result.status !== 0) return [];
-	return parseWindowsProcessTable(result.stdout);
-}
-
 /** Null means the enumeration failed; an empty array means no processes. */
 export function readWindowsProcessTableAsync(): Promise<ProcessInfo[] | null> {
 	return new Promise((resolve) => {
@@ -118,6 +108,15 @@ export function hasRunningWindowsForegroundProcess(
  * list itself, so one call replaces the whole tree-and-group fan-out, and /F
  * stands in for SIGKILL — without it taskkill only asks a console process to
  * close, which is the closest thing to SIGTERM.
+ *
+ * Walking the tree inside taskkill also beats killing the root first and
+ * reaping descendants afterwards: a Windows orphan keeps its dead parent's
+ * pid, so the follow-up tree walk would no longer reach it.
+ *
+ * Fired and not awaited, so the daemon's event loop keeps serving every other
+ * session — POSIX `process.kill` delivers asynchronously too, and the kill
+ * chain's verify rounds are what confirm the outcome. `onSignalError`
+ * therefore reports after the fact rather than at the call site.
  */
 export function signalWindowsProcessTree(
 	pid: number,
@@ -128,20 +127,12 @@ export function signalWindowsProcessTree(
 		signal === "SIGKILL"
 			? ["/F", "/T", "/PID", String(pid)]
 			: ["/T", "/PID", String(pid)];
-	const result = spawnSync("taskkill.exe", args, {
-		encoding: "utf8",
-		timeout: PROBE_TIMEOUT_MS,
-		windowsHide: true,
-	});
-	if (!result.error && result.status === 0) return;
-	onSignalError?.({
-		target: "pid",
-		id: pid,
-		signal,
-		error:
-			result.error ??
-			new Error(
-				`taskkill exited with ${result.status}: ${result.stderr?.trim() ?? ""}`,
-			),
-	});
+	execFile(
+		"taskkill.exe",
+		args,
+		{ timeout: PROBE_TIMEOUT_MS, windowsHide: true },
+		(error) => {
+			if (error) onSignalError?.({ target: "pid", id: pid, signal, error });
+		},
+	);
 }

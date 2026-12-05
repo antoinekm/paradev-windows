@@ -13,6 +13,22 @@ import {
 } from "../process-tree.ts";
 import type { SessionMeta } from "../protocol/index.ts";
 
+const IS_WINDOWS = process.platform === "win32";
+
+/**
+ * node-pty's WindowsTerminal rejects any signal argument, and it does so from
+ * its deferred queue inside a socket handler: the throw never reaches the call
+ * site, so a try/catch there cannot hold it and the daemon dies instead.
+ * Windows has one way to end a PTY, and `kill()` with no argument is it.
+ */
+function killTerm(term: nodePty.IPty, signal: NodeJS.Signals): void {
+	if (IS_WINDOWS) {
+		term.kill();
+		return;
+	}
+	term.kill(signal);
+}
+
 const KILL_ESCALATION_TIMEOUT_MS = 1000;
 /**
  * Verify-round backoff after the SIGKILL escalation. The long tail exists
@@ -257,7 +273,7 @@ class NodePtyAdapter implements Pty {
 			() => !this.exited,
 			(sig) => {
 				try {
-					this.term.kill(sig);
+					killTerm(this.term, sig);
 				} catch {
 					// PTY root may have already exited; detached targets still matter.
 				}
@@ -296,6 +312,10 @@ class NodePtyAdapter implements Pty {
 	}
 
 	getMasterFd(): number {
+		// ConPTY moves bytes over named pipes and owns no master fd, so there is
+		// no private field to assert and nothing a successor could inherit.
+		// prepareUpgrade() refuses on Windows rather than consume this.
+		if (IS_WINDOWS) return -1;
 		// node-pty 1.2 beta exposes the master fd as the private property `_fd`.
 		// Pinned exactly in package.json so a future bump can't break this
 		// silently — assert here so a missing/changed field surfaces at the
@@ -437,7 +457,7 @@ export function spawn({ meta }: SpawnOptions): Pty {
 			adapter.dispose();
 		} else {
 			try {
-				term.kill("SIGKILL");
+				killTerm(term, "SIGKILL");
 			} catch {
 				// Continue with raw descriptor disposal.
 			}

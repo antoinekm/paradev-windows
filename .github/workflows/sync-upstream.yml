@@ -118,7 +118,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          tag="$(git tag -l 'desktop-v*' --sort=-v:refname | head -1)"
+          # Upstream carries malformed historical tags such as
+          # `desktop-vdesktop-0.0.33`, which a plain version sort can rank
+          # above the real latest release. Accept exact semver only.
+          tag="$(git tag -l 'desktop-v[0-9]*' --sort=-v:refname \
+            | grep -E '^desktop-v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)"
           if [ -z "$tag" ]; then
             echo "no upstream desktop tag found"
             exit 0

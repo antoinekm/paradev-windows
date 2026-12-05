@@ -36,6 +36,24 @@ jobs:
           ref: windows
           fetch-depth: 0
 
+      # Mirroring upstream brings its workflows along, and a workflow added
+      # upstream later arrives enabled here, where its deploys and schedules
+      # have no business running. Reap anything that is not ours, every sync.
+      - name: Disable inherited upstream workflows
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          gh api "repos/${REPO}/actions/workflows" --paginate \
+            --jq '.workflows[]
+                  | select(.state == "active")
+                  | select((.path | test("sync-upstream|release-windows")) | not)
+                  | "\(.id)\t\(.name)"' |
+          while IFS=$'\t' read -r id name; do
+            echo "disabling ${name}"
+            gh api -X PUT "repos/${REPO}/actions/workflows/${id}/disable"
+          done
+
       - name: Configure git
         run: |
           git config user.name "github-actions[bot]"

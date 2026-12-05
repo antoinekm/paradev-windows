@@ -16,13 +16,43 @@ import type { SessionMeta } from "../protocol/index.ts";
 const IS_WINDOWS = process.platform === "win32";
 
 /**
+ * Terminals whose pseudoconsole has already been closed.
+ *
+ * A second close is a heap violation that takes the whole daemon down with
+ * `0xC0000374`, and nothing above here can prevent a second call: the
+ * escalation chain signals the root once per round for as long as it reads as
+ * alive, which on Windows it does whenever the root pid is unknown.
+ */
+const closedWindowsTerms = new WeakSet<nodePty.IPty>();
+
+/** Records a close nobody asked us for, such as the terminal's own exit. */
+function markWindowsTermClosed(term: nodePty.IPty): void {
+	if (IS_WINDOWS) closedWindowsTerms.add(term);
+}
+
+/**
+ * node-pty's `WindowsTerminal.destroy()` is `kill()` — it closes the same
+ * pseudoconsole — so it answers to the same one-shot guard. On POSIX it closes
+ * the master fd and its write stream, which is a different thing entirely.
+ */
+function destroyTerm(term: nodePty.IPty): void {
+	if (IS_WINDOWS) {
+		if (closedWindowsTerms.has(term)) return;
+		closedWindowsTerms.add(term);
+	}
+	(term as unknown as { destroy(): void }).destroy();
+}
+
+/**
  * node-pty's WindowsTerminal rejects any signal argument, and it does so from
  * its deferred queue inside a socket handler: the throw never reaches the call
  * site, so a try/catch there cannot hold it and the daemon dies instead.
- * Windows has one way to end a PTY, and `kill()` with no argument is it.
+ * Windows has one way to end a PTY, and `kill()` with no argument is it — once.
  */
 function killTerm(term: nodePty.IPty, signal: NodeJS.Signals): void {
 	if (IS_WINDOWS) {
+		if (closedWindowsTerms.has(term)) return;
+		closedWindowsTerms.add(term);
 		term.kill();
 		return;
 	}
@@ -290,6 +320,9 @@ class NodePtyAdapter implements Pty {
 		this.term.onExit(({ exitCode, signal }) => {
 			if (this.exited) return;
 			this.exited = true;
+			// The pseudoconsole is gone with the process that owned it, so
+			// nothing below may close it again.
+			markWindowsTermClosed(this.term);
 			this.exitInfo = { code: exitCode ?? null, signal: signal ?? null };
 			this.dispose();
 			for (const cb of this.exitCallbacks) cb(this.exitInfo);
@@ -305,7 +338,7 @@ class NodePtyAdapter implements Pty {
 		try {
 			// UnixTerminal.destroy() closes the read socket/master fd and its
 			// write stream. node-pty omits destroy() from IPty's public typings.
-			(this.term as unknown as { destroy(): void }).destroy();
+			destroyTerm(this.term);
 		} catch {
 			// node-pty may already have torn the socket down on its exit path.
 		}
@@ -462,7 +495,7 @@ export function spawn({ meta }: SpawnOptions): Pty {
 				// Continue with raw descriptor disposal.
 			}
 			try {
-				(term as unknown as { destroy(): void }).destroy();
+				destroyTerm(term);
 			} catch {
 				// Preserve the original construction error.
 			}

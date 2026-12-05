@@ -231,17 +231,22 @@ export async function restoreWindows(): Promise<void> {
  *               window finds its own tab layout again; minted for a new window.
  */
 
-/** The overlay's colours follow the OS theme until the renderer's theme store sets its own. */
+/**
+ * The overlay's colours follow the OS theme until the renderer's theme store
+ * sets its own. The symbol colours are the muted foregrounds of the built-in
+ * themes, so the window buttons boot at the weight the row's own icons carry
+ * instead of flashing brighter until the renderer takes over.
+ */
 function titleBarOverlayColors(): Electron.TitleBarOverlay {
 	return nativeTheme.shouldUseDarkColors
 		? {
 				color: "#252525",
-				symbolColor: "#e5e5e5",
+				symbolColor: "#a8a5a3",
 				height: TITLE_BAR_OVERLAY_HEIGHT,
 			}
 		: {
 				color: "#ffffff",
-				symbolColor: "#1f1f1f",
+				symbolColor: "#625f5d",
 				height: TITLE_BAR_OVERLAY_HEIGHT,
 			};
 }

@@ -57,8 +57,11 @@ export function TitleBar() {
 	const theme = useResolvedTheme();
 
 	// The Windows/Linux window controls are painted by the window, so they take
-	// this row's colour and height only while the row is on screen.
-	const { background, foreground } = theme.ui;
+	// this row's colour and height only while the row is on screen. Their
+	// glyphs take the muted foreground the row's own icons use, so the native
+	// minimise, maximise and close read as part of the same set rather than
+	// three brighter strangers at the end of it.
+	const { background, foreground, mutedForeground } = theme.ui;
 	useEffect(() => {
 		const setOverlay = (color: string, symbolColor: string, height: number) =>
 			electronTrpcClient.window.setTitleBarOverlay
@@ -73,12 +76,16 @@ export function TitleBar() {
 		setTitleBarOverlayColor((ui) =>
 			shellFrameColor(ui.background, ui.foreground),
 		);
-		setOverlay(shellFrameColor(background, foreground), foreground, ROW_HEIGHT);
+		setOverlay(
+			shellFrameColor(background, foreground),
+			mutedForeground,
+			ROW_HEIGHT,
+		);
 		return () => {
 			setTitleBarOverlayColor(null);
-			setOverlay(background, foreground, TITLE_BAR_OVERLAY_HEIGHT);
+			setOverlay(background, mutedForeground, TITLE_BAR_OVERLAY_HEIGHT);
 		};
-	}, [background, foreground]);
+	}, [background, foreground, mutedForeground]);
 	useEffect(() => {
 		const leading = leadingRef.current;
 		if (!contentCard || !leading) return;

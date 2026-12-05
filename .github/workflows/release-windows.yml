@@ -173,7 +173,6 @@ jobs:
             apps/desktop/release/latest.yml
           if-no-files-found: error
           retention-days: 30
-
       - name: Publish release
         shell: bash
         env:
@@ -181,21 +180,39 @@ jobs:
         run: |
           set -euo pipefail
           version="${{ steps.tree.outputs.version }}"
-          # Every release stays a prerelease until the Windows runtime port is
-          # verified: the app builds, but terminals and agents still assume
-          # Unix sockets and a ps-readable process tree.
-          gh release create "windows-v${version}" \
-            --prerelease \
-            --title "Paradev for Windows ${version} (experimental)" \
-            --notes "Unofficial, experimental Windows x64 build of [${{ inputs.upstream_tag }}](https://github.com/ParadevAI/Paradev/releases/tag/${{ inputs.upstream_tag }}).
+          tag="windows-v${version}"
+          title="Paradev for Windows ${version} (experimental)"
+
+          cat > release-notes.md <<'NOTES'
+          Unofficial, experimental Windows x64 build of [${{ inputs.upstream_tag }}](https://github.com/ParadevAI/Paradev/releases/tag/${{ inputs.upstream_tag }}).
 
           Not affiliated with, endorsed by, or supported by Superset Inc.
 
           **Known limitations**
 
-          - Terminals and agent sessions are not ported yet and are expected to fail.
-          - \`pdev\` is unavailable: upstream publishes no Windows build of it.
-          - The installer is unsigned, so Windows SmartScreen warns on first run." \
-            apps/desktop/release/*.exe \
-            apps/desktop/release/*.blockmap \
+          - `pdev` is unavailable: upstream publishes no Windows build of it.
+          - Agent chat needs `claude.exe` on PATH; an npm `.cmd` shim is not found.
+          - The installer is unsigned, so Windows SmartScreen warns on first run.
+          NOTES
+
+          assets=(
+            apps/desktop/release/*.exe
+            apps/desktop/release/*.blockmap
             apps/desktop/release/latest.yml
+          )
+
+          # The release is named after the upstream version, but the patch
+          # series moves on its own: a fix here has to reach a release without
+          # waiting for upstream to tag. Replacing the assets keeps one release
+          # per upstream version carrying the newest build. electron-updater
+          # keys on the version, so an already-installed app does not see a
+          # replaced build as an update.
+          #
+          # Every release stays a prerelease until the Windows port is verified
+          # end to end.
+          if gh release view "$tag" >/dev/null 2>&1; then
+            gh release edit "$tag" --prerelease --title "$title" --notes-file release-notes.md
+            gh release upload "$tag" "${assets[@]}" --clobber
+          else
+            gh release create "$tag" --prerelease --title "$title" --notes-file release-notes.md "${assets[@]}"
+          fi

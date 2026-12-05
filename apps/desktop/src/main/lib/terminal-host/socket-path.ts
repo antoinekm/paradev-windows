@@ -7,13 +7,19 @@ export function terminalHostSocketPath(
 	home: string,
 	temporaryRoot = tmpdir(),
 ): string {
-	const path = join(home, "terminal-host.sock");
-	// Darwin limits Unix socket paths to 104 bytes, including the terminator.
-	if (Buffer.byteLength(path) < 104) return path;
 	const id = createHash("sha256")
 		.update(resolve(home))
 		.digest("hex")
 		.slice(0, 16);
+	// Windows has no Unix sockets: listening on a filesystem path fails with
+	// EACCES. A named pipe needs none of the length, directory or ownership
+	// handling below, because it never touches the filesystem.
+	if (process.platform === "win32") {
+		return `\\\\.\\pipe\\paradev-terminal-${id}`;
+	}
+	const path = join(home, "terminal-host.sock");
+	// Darwin limits Unix socket paths to 104 bytes, including the terminator.
+	if (Buffer.byteLength(path) < 104) return path;
 	const directoryName = `paradev-terminal-${userInfo().uid}`;
 	let directory = join(temporaryRoot, directoryName);
 	if (Buffer.byteLength(join(directory, `${id}.sock`)) >= 104) {

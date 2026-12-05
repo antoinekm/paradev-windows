@@ -717,12 +717,18 @@ async function startServer(): Promise<void> {
 			throw new Error("Another daemon is already running");
 		}
 
-		// Socket exists but not responsive - safe to remove
-		try {
-			unlinkSync(SOCKET_PATH);
-			log("info", "Removed stale socket file");
-		} catch (error) {
-			throw new Error(`Failed to remove stale socket: ${error}`);
+		// A Windows named pipe cannot be unlinked, and it exists only while its
+		// owner holds it: an unresponsive one means a wedged process, never a
+		// stale entry. Fall through and let the bind report EADDRINUSE instead
+		// of failing here on an operation that cannot succeed.
+		if (process.platform !== "win32") {
+			// Socket exists but not responsive - safe to remove
+			try {
+				unlinkSync(SOCKET_PATH);
+				log("info", "Removed stale socket file");
+			} catch (error) {
+				throw new Error(`Failed to remove stale socket: ${error}`);
+			}
 		}
 	}
 

@@ -73,6 +73,8 @@ const DEFAULT_OUTBOUND_PAUSE_THRESHOLD_BYTES = 1 * 1024 * 1024;
 // PTYs for everyone else.
 const DEFAULT_PAUSED_CONN_TIMEOUT_MS = 30_000;
 
+const IS_WINDOWS = process.platform === "win32";
+
 interface ConnState extends Conn {
 	socket: net.Socket;
 	decoder: FrameDecoder;
@@ -109,13 +111,19 @@ export class Server {
 	}
 
 	async listen(): Promise<void> {
-		const dir = path.dirname(this.opts.socketPath);
-		fs.mkdirSync(dir, { recursive: true });
-		// Stale-socket cleanup: remove any prior socket file at this path.
-		try {
-			fs.unlinkSync(this.opts.socketPath);
-		} catch (err) {
-			if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+		// A Windows named pipe lives in the pipe namespace, not the filesystem:
+		// there is no directory to create, no stale entry to unlink and no mode
+		// to set. Its default DACL becomes the auth boundary instead, which
+		// admits any process running as this user rather than this user alone.
+		if (!IS_WINDOWS) {
+			const dir = path.dirname(this.opts.socketPath);
+			fs.mkdirSync(dir, { recursive: true });
+			// Stale-socket cleanup: remove any prior socket file at this path.
+			try {
+				fs.unlinkSync(this.opts.socketPath);
+			} catch (err) {
+				if ((err as NodeJS.ErrnoException).code !== "ENOENT") throw err;
+			}
 		}
 		await new Promise<void>((resolve, reject) => {
 			this.server.once("error", reject);
@@ -125,7 +133,9 @@ export class Server {
 			});
 		});
 		// Owner-only access. The socket file IS the auth boundary.
-		fs.chmodSync(this.opts.socketPath, 0o600);
+		if (!IS_WINDOWS) {
+			fs.chmodSync(this.opts.socketPath, 0o600);
+		}
 	}
 
 	/**
@@ -390,10 +400,12 @@ export class Server {
 			}
 		}
 		await new Promise<void>((resolve) => this.server.close(() => resolve()));
-		try {
-			fs.unlinkSync(this.opts.socketPath);
-		} catch {
-			// ignore
+		if (!IS_WINDOWS) {
+			try {
+				fs.unlinkSync(this.opts.socketPath);
+			} catch {
+				// ignore
+			}
 		}
 	}
 

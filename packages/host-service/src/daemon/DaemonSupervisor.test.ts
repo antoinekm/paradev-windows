@@ -1422,7 +1422,10 @@ describe("ptyDaemonSocketPath", () => {
 	const ORG = "org-socket-path";
 	const legacyPath = () => {
 		const shortId = createHash("sha256").update(ORG).digest("hex").slice(0, 12);
-		return path.join(os.tmpdir(), `superset-ptyd-${shortId}.sock`);
+		// Windows carries the control channel on a named pipe, not a socket file.
+		return process.platform === "win32"
+			? `\\\\.\\pipe\\superset-ptyd-${shortId}`
+			: path.join(os.tmpdir(), `superset-ptyd-${shortId}.sock`);
 	};
 
 	test("default production homes keep the legacy org-only path", () => {

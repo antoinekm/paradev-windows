@@ -180,7 +180,10 @@ export function ptyDaemonSocketPath(
 	// A cloud workspace sandbox keeps every per-boot file under one directory
 	// the boot runner clears, so a socket from the previous session never
 	// looks live on a restored disk.
-	if (env.SUPERSET_RUN_DIR) return path.join(env.SUPERSET_RUN_DIR, "ptyd.sock");
+	const runDir = env.SUPERSET_RUN_DIR;
+	if (runDir && process.platform !== "win32") {
+		return path.join(runDir, "ptyd.sock");
+	}
 	const home = env.SUPERSET_HOME_DIR;
 	// Hash the RESOLVED home so equivalent spellings of one custom home
 	// (trailing slash, relative segments) land on the same socket.
@@ -188,7 +191,16 @@ export function ptyDaemonSocketPath(
 		!home || isDefaultAppHomeDir(home)
 			? organizationId
 			: `${organizationId}:${path.resolve(home)}`;
-	const shortId = createHash("sha256").update(key).digest("hex").slice(0, 12);
+	const shortId = createHash("sha256")
+		.update(runDir ? `${runDir}:${key}` : key)
+		.digest("hex")
+		.slice(0, 12);
+	// Windows has no Unix sockets: listening on a filesystem path fails with
+	// EACCES, so the control channel is a named pipe. That namespace is flat,
+	// so a run dir has to enter the hash instead of the path.
+	if (process.platform === "win32") {
+		return `\\\\.\\pipe\\superset-ptyd-${shortId}`;
+	}
 	return path.join(os.tmpdir(), `superset-ptyd-${shortId}.sock`);
 }
 

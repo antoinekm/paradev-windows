@@ -10,6 +10,7 @@ import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, test } from "node:test";
+import { testSocketPath } from "./helpers/socket-path.ts";
 import { fileURLToPath } from "node:url";
 import type { SessionInfo } from "../src/protocol/index.ts";
 import {
@@ -20,10 +21,7 @@ import {
 const here = path.dirname(fileURLToPath(import.meta.url));
 const DAEMON_SCRIPT = path.resolve(here, "..", "src", "main.ts");
 
-const sockPath = path.join(
-	os.tmpdir(),
-	`pty-daemon-handoff-${process.pid}.sock`,
-);
+const sockPath = testSocketPath(`pty-daemon-handoff-${process.pid}`);
 
 let daemonA: childProcess.ChildProcess | null = null;
 

@@ -20,6 +20,7 @@ import type * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, test } from "node:test";
+import { testSocketPath } from "./helpers/socket-path.ts";
 import type {
 	Pty,
 	PtyOnData,
@@ -34,7 +35,7 @@ import {
 	payloadOf,
 } from "./helpers/client.ts";
 
-const sockPath = path.join(os.tmpdir(), `pty-daemon-bytes-${process.pid}.sock`);
+const sockPath = testSocketPath(`pty-daemon-bytes-${process.pid}`);
 
 /**
  * A driveable fake PTY: the test calls `emit(bytes)` whenever it wants the
@@ -474,9 +475,8 @@ test("multi-client multi-session output fan-out preserves stream isolation", asy
 });
 
 test("slow subscriber is dropped while other subscribers keep streaming", async () => {
-	const localSockPath = path.join(
-		os.tmpdir(),
-		`pty-daemon-slow-subscriber-${process.pid}.sock`,
+	const localSockPath = testSocketPath(
+		`pty-daemon-slow-subscriber-${process.pid}`,
 	);
 	const localServer = new Server({
 		socketPath: localSockPath,

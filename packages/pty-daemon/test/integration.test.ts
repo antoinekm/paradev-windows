@@ -11,8 +11,9 @@ import { after, before, test } from "node:test";
 import { adoptFromFd, spawn as spawnPty } from "../src/Pty/Pty.ts";
 import { Server } from "../src/Server/index.ts";
 import { connect, connectAndHello, payloadAsString } from "./helpers/client.ts";
+import { testSocketPath } from "./helpers/socket-path.ts";
 
-const sockPath = path.join(os.tmpdir(), `pty-daemon-smoke-${process.pid}.sock`);
+const sockPath = testSocketPath(`pty-daemon-smoke-${process.pid}`);
 let server: Server;
 
 before(async () => {

@@ -6,6 +6,7 @@ import type { Pty, PtyOnExit, SpawnOptions } from "../src/Pty/index.ts";
 import type { SessionMeta } from "../src/protocol/index.ts";
 import { Server } from "../src/Server/Server.ts";
 import { connectAndHello } from "./helpers/client.ts";
+import { testSocketPath } from "./helpers/socket-path.ts";
 
 let nextPid = 50_000;
 let server: Server | null = null;
@@ -61,10 +62,7 @@ function fdIsOpen(fd: number): boolean {
 }
 
 function socketPath(label: string): string {
-	return path.join(
-		os.tmpdir(),
-		`pty-daemon-${label}-${process.pid}-${nextPid}.sock`,
-	);
+	return testSocketPath(`pty-daemon-${label}-${process.pid}-${nextPid}`);
 }
 
 async function listenWithFds(

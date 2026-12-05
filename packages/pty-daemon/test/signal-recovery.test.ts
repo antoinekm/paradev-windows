@@ -13,6 +13,7 @@ import * as net from "node:net";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, describe, test } from "node:test";
+import { testSocketPath } from "./helpers/socket-path.ts";
 import { fileURLToPath } from "node:url";
 import {
 	CURRENT_PROTOCOL_VERSION,
@@ -23,7 +24,7 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DAEMON_BUNDLE = path.resolve(__dirname, "../dist/pty-daemon.js");
-const SOCK = path.join(os.tmpdir(), `pty-daemon-sigkill-${process.pid}.sock`);
+const SOCK = testSocketPath(`pty-daemon-sigkill-${process.pid}`);
 
 let daemonProcess: childProcess.ChildProcess | null = null;
 

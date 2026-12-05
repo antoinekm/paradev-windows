@@ -13,8 +13,9 @@ import * as path from "node:path";
 import { after, before, test } from "node:test";
 import { Server } from "../src/Server/index.ts";
 import { connectAndHello, payloadAsString } from "./helpers/client.ts";
+import { testSocketPath } from "./helpers/socket-path.ts";
 
-const sockPath = path.join(os.tmpdir(), `pty-daemon-flow-${process.pid}.sock`);
+const sockPath = testSocketPath(`pty-daemon-flow-${process.pid}`);
 let server: Server;
 
 // Small thresholds so the flood trips them in milliseconds. The old destroy
@@ -111,10 +112,7 @@ test("a subscriber that never drains is dropped after pausedConnTimeoutMs; other
 	// host-service that keeps its socket open but never reads froze those
 	// terminals for the live host-service too.
 	const PAUSED_CONN_TIMEOUT_MS = 500;
-	const timeoutSock = path.join(
-		os.tmpdir(),
-		`pty-daemon-flow-timeout-${process.pid}.sock`,
-	);
+	const timeoutSock = testSocketPath(`pty-daemon-flow-timeout-${process.pid}`);
 	const timeoutServer = new Server({
 		socketPath: timeoutSock,
 		daemonVersion: "0.0.0-test",

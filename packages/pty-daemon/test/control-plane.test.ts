@@ -12,6 +12,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
 import { after, before, describe, test } from "node:test";
+import { testSocketPath } from "./helpers/socket-path.ts";
 import { encodeFrame } from "../src/protocol/index.ts";
 import { Server } from "../src/Server/index.ts";
 import {
@@ -21,10 +22,7 @@ import {
 	payloadAsString,
 } from "./helpers/client.ts";
 
-const sockPath = path.join(
-	os.tmpdir(),
-	`pty-daemon-control-${process.pid}.sock`,
-);
+const sockPath = testSocketPath(`pty-daemon-control-${process.pid}`);
 let server: Server;
 
 before(async () => {
@@ -964,9 +962,8 @@ describe("concurrency", () => {
 describe("server shutdown", () => {
 	test("disconnects active clients cleanly via close()", async () => {
 		// Use a *separate* short-lived server so we don't tear down the suite's main one.
-		const localPath = path.join(
-			os.tmpdir(),
-			`pty-daemon-shutdown-${process.pid}-${Date.now()}.sock`,
+		const localPath = testSocketPath(
+			`pty-daemon-shutdown-${process.pid}-${Date.now()}`,
 		);
 		const local = new Server({
 			socketPath: localPath,

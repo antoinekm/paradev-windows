@@ -3,7 +3,9 @@ import {
 	agentCommandText,
 	buildArgvCommand,
 	buildFishPromptCommandString,
+	buildPowerShellLaunchScript,
 	buildPromptCommandString,
+	envOverlayPrefix,
 	parsePromptHeredocCommand,
 	sanitizePromptForPty,
 } from "./agent-prompt-launch";
@@ -188,25 +190,33 @@ describe("buildArgvCommand", () => {
 		);
 	});
 
-	it("quotes for cmd, which reads a single quote as an ordinary character", () => {
-		expect(buildArgvCommand(["claude", "how are you ?"], "cmd")).toBe(
-			'claude ^"how are you ?^"',
+	// The reason Windows launches are written for PowerShell at all: cmd ends
+	// a command at the first newline, a PowerShell literal does not.
+	it("quotes for PowerShell, where a literal may span lines", () => {
+		expect(
+			buildArgvCommand(["--model", "a prompt\nsecond line"], "powershell"),
+		).toBe("'--model' 'a prompt\nsecond line'");
+		expect(buildArgvCommand(["l'etat"], "powershell")).toBe("'l''etat'");
+		// No whitespace and no quote: PowerShell hands this to the program
+		// bare, so the CRT's backslash rule never applies to it.
+		expect(buildArgvCommand(["C:\\tmp\\"], "powershell")).toBe("'C:\\tmp\\'");
+		// Quoted by PowerShell, so a trailing backslash would escape the
+		// closing quote instead.
+		expect(buildArgvCommand(["C:\\tmp x\\"], "powershell")).toBe(
+			"'C:\\tmp x\\\\'",
 		);
-		expect(buildArgvCommand(["C:\\tmp\\x"], "cmd")).toBe('^"C:\\tmp\\x^"');
-		// A trailing backslash would otherwise escape the closing quote.
-		expect(buildArgvCommand(["C:\\tmp\\"], "cmd")).toBe('^"C:\\tmp\\\\^"');
 	});
 
-	// cmd reads the line before the child's CRT does, and it counts every `"`.
-	// Escaping only for the CRT ends the quoted run early and hands cmd the
-	// rest of the prompt as its own commands.
-	it("hides every character cmd acts on, so a prompt cannot run one", () => {
-		expect(buildArgvCommand(['a" & echo pwned & "b'], "cmd")).toBe(
-			'^"a\\^" ^& echo pwned ^& \\^"b^"',
+	// Windows PowerShell builds the child's command line itself and leaves an
+	// embedded quote unescaped, which splits the argument there and hands the
+	// rest of a prompt to the program as arguments of its own.
+	it("pre-escapes a quote so a prompt stays one argument", () => {
+		expect(buildArgvCommand(['a" & echo pwned & "b'], "powershell")).toBe(
+			`'a\\" & echo pwned & \\"b'`,
 		);
-		for (const meta of ["&", "|", "<", ">", "(", ")", "^", "!", "%", '"']) {
-			const emitted = buildArgvCommand([`x${meta}y`], "cmd");
-			expect(emitted).toContain(`^${meta}`);
+		// Nothing else needs hiding: a single-quoted literal expands nothing.
+		for (const meta of ["&", "|", "<", ">", "(", ")", "$", "`", "%", "!"]) {
+			expect(buildArgvCommand([`x${meta}y`], "powershell")).toBe(`'x${meta}y'`);
 		}
 	});
 });
@@ -221,6 +231,37 @@ describe("agentCommandText", () => {
 		);
 		expect(agentCommandText("~/bin/claude", ["--model=opus", "a b"])).toBe(
 			"~/bin/claude --model=opus 'a b'",
+		);
+	});
+
+	// Without the call operator a quoted first token is a string to print.
+	it("calls a quoted command for PowerShell", () => {
+		expect(
+			agentCommandText("C:\\Program Files\\claude.exe", ["a b"], "powershell"),
+		).toBe("& 'C:\\Program Files\\claude.exe' 'a b'");
+	});
+});
+
+describe("envOverlayPrefix", () => {
+	it("prefixes one command in POSIX and runs statements in PowerShell", () => {
+		expect(envOverlayPrefix({})).toBe("");
+		expect(envOverlayPrefix({ A: "1", B: "a b" })).toBe("A='1' B='a b' ");
+		expect(envOverlayPrefix({ A: "1", B: "a b" }, "powershell")).toBe(
+			"$env:A='1'; $env:B='a b'; ",
+		);
+	});
+});
+
+describe("buildPowerShellLaunchScript", () => {
+	it("removes itself first and ends on the command's status", () => {
+		expect(buildPowerShellLaunchScript("& 'claude' 'hi'")).toBe(
+			[
+				"Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue",
+				"& 'claude' 'hi'",
+				"if ($null -eq $LASTEXITCODE) { exit 0 }",
+				"exit $LASTEXITCODE",
+				"",
+			].join("\n"),
 		);
 	});
 });

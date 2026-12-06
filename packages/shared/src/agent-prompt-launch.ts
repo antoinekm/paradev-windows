@@ -54,60 +54,64 @@ function quoteShellArg(value: string): string {
 	return SAFE_SHELL_ARG.test(value) ? value : quoteSingleShell(value);
 }
 
-/** The shell the command text is typed into. */
-export type ShellQuoting = "posix" | "cmd";
-
-/** What cmd itself acts on while it reads a line, quote included. */
-const CMD_METACHARACTERS = /[()%!^"<>&|]/g;
+/**
+ * The language a launch command is written in. Windows gets PowerShell rather
+ * than cmd: cmd ends a command at the first newline and has no continuation
+ * inside an argument, so a multi-line prompt cannot be an argument there at
+ * all. The PowerShell form is staged as a script and never typed.
+ */
+export type ShellQuoting = "posix" | "powershell";
 
 /**
- * One argument for cmd.exe. A single quote means nothing to cmd, so the POSIX
- * form arrives at the program split on its spaces.
- *
- * Two readers see this text, in order. cmd scans the line first and counts
- * every `"` as a change of quote state, knowing nothing of the backslash; the
- * CRT that turns the line into `argv` then reads a backslash as literal unless
- * it runs into a quote. Escaping for the CRT alone leaves `"` visible to cmd,
- * which ends the quoted run early and reads what follows as its own: a prompt
- * holding `a" & echo x & "b` runs `echo x`.
- *
- * So the CRT's escaping goes on first, and then every character cmd acts on,
- * the surrounding quotes included, is prefixed with `^`. cmd strips the `^`,
- * never enters a quoted run, and hands the CRT exactly the text it needs.
- *
- * A newline still ends the command: cmd has no line continuation inside an
- * argument.
+ * Escaping for the C runtime that turns a Windows command line back into
+ * `argv`. It reads a backslash as literal unless a quote follows it, so the
+ * run before a quote is doubled, the quote escaped, and a trailing run
+ * doubled so it cannot escape the closing quote instead.
  */
-export function quoteCmdArg(value: string): string {
-	const forCrt = value.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1");
-	return `"${forCrt}"`.replace(CMD_METACHARACTERS, "^$&");
+function escapeForCrt(value: string): string {
+	return value.replace(/(\\*)"/g, '$1$1\\"').replace(/(\\+)$/, "$1$1");
 }
 
-function quoteCmdArgIfNeeded(value: string): string {
-	return SAFE_SHELL_ARG.test(value) ? value : quoteCmdArg(value);
+/**
+ * A PowerShell single-quoted literal. Only `'` is special inside one, and the
+ * literal may span lines — which is the whole reason a Windows launch is
+ * written for PowerShell: cmd ends a command at the first newline, so a
+ * multi-line prompt cannot be an argument there at all.
+ */
+export function quotePowerShellLiteral(value: string): string {
+	return `'${value.replaceAll("'", "''")}'`;
+}
+
+/**
+ * One argument for a native program called from PowerShell. Windows
+ * PowerShell builds the child's command line itself and leaves an embedded
+ * `"` unescaped, so `a"b` reaches the program as `ab` (verified on 5.1.26100);
+ * pre-escaping for the CRT is what survives. It wraps an argument in quotes
+ * when the value holds a quote or whitespace, and only then — so the
+ * pre-escaping is applied in exactly that case and never lands on a value
+ * PowerShell passes bare.
+ */
+function quotePowerShellArg(value: string): string {
+	return quotePowerShellLiteral(
+		/[\s"]/.test(value) ? escapeForCrt(value) : value,
+	);
 }
 
 export function buildArgvCommand(
 	argv: string[],
 	quoting: ShellQuoting = "posix",
 ): string {
-	const quote = quoting === "cmd" ? quoteCmdArgIfNeeded : quoteShellArg;
+	const quote = quoting === "powershell" ? quotePowerShellArg : quoteShellArg;
 	return argv.map(quote).join(" ");
 }
 
 const SAFE_SHELL_TOKEN = /^[A-Za-z0-9_@%+=:,./~-]+$/;
 
-/** `%` is left out: cmd expands `%NAME%` in a bare token. */
-const SAFE_CMD_TOKEN = /^[A-Za-z0-9_@+=:,./~-]+$/;
-
 export function quoteShellToken(
 	value: string,
 	quoting: ShellQuoting = "posix",
 ): string {
-	if (quoting === "cmd") {
-		if (value === "") return '""';
-		return SAFE_CMD_TOKEN.test(value) ? value : quoteCmdArg(value);
-	}
+	if (quoting === "powershell") return quotePowerShellArg(value);
 	if (value === "") return "''";
 	if (SAFE_SHELL_TOKEN.test(value)) return value;
 	return quoteSingleShell(value);
@@ -125,16 +129,50 @@ export function agentCommandText(
 	quoting: ShellQuoting = "posix",
 ): string {
 	if (args.length === 0 && hasShellSyntax(command)) return command;
+	if (quoting === "powershell") {
+		// The call operator is what makes a quoted first token a command to run
+		// rather than a string to print.
+		return [
+			`& ${quotePowerShellLiteral(command)}`,
+			...args.map((arg) => quoteShellToken(arg, quoting)),
+		].join(" ");
+	}
 	return [command, ...args]
 		.map((token) => quoteShellToken(token, quoting))
 		.join(" ");
 }
 
-export function envOverlayPrefix(env: Record<string, string>): string {
-	const assignments = Object.entries(env).map(
-		([key, value]) => `${key}=${quoteSingleShell(value)}`,
+/**
+ * PowerShell has no per-command environment prefix, so the overlay becomes
+ * statements that run first. Equivalent here because the only thing that
+ * carries such an overlay is a staged one-shot launch script.
+ */
+export function envOverlayPrefix(
+	env: Record<string, string>,
+	quoting: "posix" | "powershell" = "posix",
+): string {
+	const assignments = Object.entries(env).map(([key, value]) =>
+		quoting === "powershell"
+			? `$env:${key}=${quotePowerShellLiteral(value)};`
+			: `${key}=${quoteSingleShell(value)}`,
 	);
 	return assignments.length > 0 ? `${assignments.join(" ")} ` : "";
+}
+
+/**
+ * A one-shot PowerShell script for a launch that cannot be typed. It removes
+ * itself before running anything — PowerShell parses the whole file before the
+ * first statement, so prompt bytes never outlive the launch — and ends on the
+ * launched program's status so a `&&` chain around it still short-circuits.
+ */
+export function buildPowerShellLaunchScript(commandText: string): string {
+	return [
+		"Remove-Item -LiteralPath $PSCommandPath -Force -ErrorAction SilentlyContinue",
+		commandText,
+		"if ($null -eq $LASTEXITCODE) { exit 0 }",
+		"exit $LASTEXITCODE",
+		"",
+	].join("\n");
 }
 
 function joinCommand(command: string, suffix?: string): string {
@@ -147,16 +185,28 @@ export function buildPromptCommandString({
 	transport,
 	prompt: rawPrompt,
 	randomId,
+	quoting = "posix",
 }: {
 	command: string;
 	suffix?: string;
 	transport: PromptTransport;
 	prompt: string;
 	randomId: string;
+	quoting?: ShellQuoting;
 }): string {
 	const prompt = sanitizePromptForPty(rawPrompt);
 	const delimiter = resolveDelimiter(prompt, randomId);
 	const fullCommand = joinCommand(command, suffix);
+
+	// Both heredoc forms below are bash syntax. PowerShell has no heredoc and
+	// no `<` operator for a program's stdin, so a literal piped into the
+	// command is the equivalent that carries the newlines.
+	if (quoting === "powershell") {
+		if (transport === "stdin") {
+			return `${quotePowerShellLiteral(prompt)} | ${fullCommand}`;
+		}
+		return `${command} ${quoteShellToken(prompt, "powershell")}${suffix ? ` ${suffix}` : ""}`;
+	}
 
 	if (transport === "stdin") {
 		return `${fullCommand} <<'${delimiter}'\n${prompt}\n${delimiter}`;

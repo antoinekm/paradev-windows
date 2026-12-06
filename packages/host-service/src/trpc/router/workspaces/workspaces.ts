@@ -17,7 +17,7 @@ import { getProjectIncludingDeleted } from "../../../projects/local-project-stor
 import { createGitEnvResolver } from "../../../runtime/git";
 import { getGitAuthorName } from "../../../runtime/git/identity";
 import { resolveRef } from "../../../runtime/git/refs";
-import { defaultShellQuoting } from "../../../terminal/user-shell";
+import { agentLaunchQuoting } from "../../../terminal/user-shell";
 import type { HostServiceContext } from "../../../types";
 import { getHostWorkerPool } from "../../../workers/host-worker-pool";
 import {
@@ -1336,7 +1336,7 @@ export const workspacesRouter = router({
 							effort: soleLaunch.effort,
 							mode: soleLaunch.mode,
 						},
-						defaultShellQuoting(),
+						agentLaunchQuoting(),
 					);
 				} catch (err) {
 					console.warn(
